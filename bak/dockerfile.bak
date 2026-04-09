@@ -1,0 +1,43 @@
+FROM ghcr.io/carbynestack/spdz:642d11f_no-offline
+
+ARG VERSION
+ARG ARTIFACT_NAME="spdz"
+ARG SPDZ_VERSION="0f48525"
+ARG ARTIFACT_TAG="0f48525_no-offline"
+ARG DESCRIPTION="Carbyne Stack SPDZ Base Image"
+ARG RELEASE_PAGE="https://github.com/carbynestack/base-images/releases"
+
+ENV GROUP_ID=1000 \
+    GROUP_NAME="cs" \
+    USER_NAME="cs" \
+    USER_ID=1000 \
+    USER_HOME="/mp-spdz"
+
+LABEL maintainer="https://carbynestack.io"
+LABEL description="${DESCRIPTION}"
+LABEL 3rd-party-disclosure="${RELEASE_PAGE}/download/${VERSION}/${ARTIFACT_NAME}_${ARTIFACT_TAG}-3rd-party-disclosure.zip"
+LABEL org.opencontainers.image.source="https://github.com/carbynestack/base-images"
+
+USER root
+
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends \
+        python3 \
+        python3-pip \
+        python3-setuptools \
+        python3-wheel \
+        build-essential \
+        cmake \
+        g++ \
+        libsodium-dev \
+        libssl-dev && \
+    rm -rf /var/lib/apt/lists/*
+
+COPY my-program.mpc /mp-spdz/Programs/Source/mpc-program.mpc
+
+WORKDIR /mp-spdz
+
+# No Input-P0-0 needed — DB is baked into the .mpc as constants
+RUN ./compile.py -F 64 Programs/Source/mpc-program.mpc
+
+RUN chown -R ${USER_ID}:${GROUP_ID} ./

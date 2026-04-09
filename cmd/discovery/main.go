@@ -170,28 +170,32 @@ func ParseConfig(path string) (*DiscoveryTypedConfig, error) {
 	if conf.PlayerCount < 2 {
 		return nil, errors.New("invalid config error, PlayerCount must be 2 or higher")
 	}
-	stateTimeout, err := time.ParseDuration(conf.StateTimeout)
-	if err != nil {
-		return nil, errors.New(fmt.Sprintf("invalid state timeout format: %v", err))
+	stateTimeout := 20 * time.Minute
+	if conf.StateTimeout != "" {
+		stateTimeout, err = time.ParseDuration(conf.StateTimeout)
+		if err != nil {
+			return nil, errors.New(fmt.Sprintf("invalid state timeout format: %v", err))
+		}
 	}
-	stateTimeout = 30 * time.Second
-	stateTimeout = stateTimeout * 20
 	fmt.Printf("Discovery StateTimeout: %v\n", stateTimeout)
-	computationTimeout, err := time.ParseDuration(conf.ComputationTimeout)
-	if err != nil {
-		return nil, errors.New(fmt.Sprintf("invalid computation timeout format: %v", err))
+
+	computationTimeout := 50 * time.Minute
+	if conf.ComputationTimeout != "" {
+		computationTimeout, err = time.ParseDuration(conf.ComputationTimeout)
+		if err != nil {
+			return nil, errors.New(fmt.Sprintf("invalid computation timeout format: %v", err))
+		}
 	}
-	computationTimeout = 30 * time.Second
-	computationTimeout = computationTimeout * 20
 	fmt.Printf("Discovery ComputationTimeout: %v\n", computationTimeout)
 
-	connectTimeout, err := time.ParseDuration(conf.ConnectTimeout)
-	connectTimeout = 30 * time.Second
-	connectTimeout = connectTimeout * 6
-	fmt.Printf("Discovery Connect Timeout: %v\n", connectTimeout)
-	if err != nil {
-		return nil, errors.New(fmt.Sprintf("invalid connection timeout format: %v", err))
+	connectTimeout := 3 * time.Minute
+	if conf.ConnectTimeout != "" {
+		connectTimeout, err = time.ParseDuration(conf.ConnectTimeout)
+		if err != nil {
+			return nil, errors.New(fmt.Sprintf("invalid connection timeout format: %v", err))
+		}
 	}
+	fmt.Printf("Discovery Connect Timeout: %v\n", connectTimeout)
 	return &DiscoveryTypedConfig{
 		FrontendURL:        conf.FrontendURL,
 		MasterHost:         conf.MasterHost,

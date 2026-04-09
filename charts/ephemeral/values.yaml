@@ -26,10 +26,10 @@ discovery:
   master:
     host:
     port:
-  stateTimeout : "60s"
-  computationTimeout : "600s"
+  stateTimeout : "50m"
+  computationTimeout : "50m"
   slave:
-    connectTimeout: "60s"
+    connectTimeout: "120s"
 
 ephemeral:
   service:
@@ -68,9 +68,9 @@ ephemeral:
   discovery:
     host: discovery.default.svc.cluster.local
     port: 8080
-    connectTimeout: "60s"
+    connectTimeout: "120s"
   playerId:
-  networkEstablishTimeout: "1m"
+  networkEstablishTimeout: "5m"
   spdz:
     prime:
     rInv:
@@ -80,8 +80,8 @@ ephemeral:
     gf2nStorageSize:
     prepFolder: "Player-Data"
   player:
-    stateTimeout: "60s"
-    computationTimeout: "600s"
+    stateTimeout: "50m"
+    computationTimeout: "50m"
 
 networkController:
   image:

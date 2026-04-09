@@ -29,6 +29,9 @@ func (f *FakeForwarder) Run() error {
 	return nil
 }
 
+func (f *FakeForwarder) Stop() {
+}
+
 type FakeTransportClient struct {
 }
 

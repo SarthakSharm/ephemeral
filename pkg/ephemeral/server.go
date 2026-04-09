@@ -32,6 +32,7 @@ import (
 )
 
 type contextConf string
+type channelConf string
 
 const paramsMsg = "either secret params or amphora secret share UUIDs must be specified, %s"
 
@@ -40,7 +41,15 @@ var (
 	parallelGames  = 1
 	defaultBusSize = 10000
 	ctxConf        = contextConf("contextConf")
+	channelsKey    = channelConf("channels")
 )
+
+// requestChannels holds per-request channels so concurrent requests do not race on server-level fields.
+type requestChannels struct {
+	respCh    chan []byte
+	errCh     chan error
+	execErrCh chan error
+}
 
 // NewServer returns a new server.
 func NewServer(authUserIdField string,
@@ -65,9 +74,6 @@ type Server struct {
 	activate        func(*CtxConfig) ([]byte, error)
 	logger          *zap.SugaredLogger
 	config          *SPDZEngineTypedConfig
-	respCh          chan []byte
-	errCh           chan error
-	execErrCh       chan error
 	executor        Executor
 }
 
@@ -218,11 +224,15 @@ func (s *Server) CompilationHandler(next http.Handler) http.Handler {
 			return
 		}
 		s.logger.Debugf("Executing Compilation Handler: %v", conf.Act)
-		// These channels initialized here, because they must be unique
-		// for each incoming request.
-		s.respCh = make(chan []byte)
-		s.errCh = make(chan error, parallelGames)
-		s.execErrCh = make(chan error, parallelGames)
+		respCh := make(chan []byte)
+		errCh := make(chan error, parallelGames)
+		execErrCh := make(chan error, parallelGames)
+
+		con := context.WithValue(req.Context(), channelsKey, &requestChannels{
+			respCh:    respCh,
+			errCh:     errCh,
+			execErrCh: execErrCh,
+		})
 
 		// Compile the code if the parameter is specified.
 		compileParam := req.URL.Query().Get("compile")
@@ -249,13 +259,14 @@ func (s *Server) CompilationHandler(next http.Handler) http.Handler {
 			}
 		}
 		s.logger.Debug("Compilation handler done")
-		next.ServeHTTP(writer, req)
+		next.ServeHTTP(writer, req.WithContext(con))
 	})
 }
 
 // ActivationHandler is the http handler starts the Player FSM.
 func (s *Server) ActivationHandler(writer http.ResponseWriter, req *http.Request) {
 	ctx := req.Context()
+	ch := req.Context().Value(channelsKey).(*requestChannels)
 	ctxConfig := ctx.Value(ctxConf).(*CtxConfig)
 	con, cancel := context.WithTimeout(ctx, ctxConfig.Spdz.StateTimeout*3+ctxConfig.Spdz.ComputationTimeout)
 	defer cancel()
@@ -269,9 +280,9 @@ func (s *Server) ActivationHandler(writer http.ResponseWriter, req *http.Request
 	}
 	s.logger.Debugf("Retrieved pod name %v", pod)
 
-	spdz := NewSPDZWrapper(ctxConfig, s.respCh, s.execErrCh, s.logger, s.activate)
+	spdz := NewSPDZWrapper(ctxConfig, ch.respCh, ch.execErrCh, s.logger, s.activate)
 	plIO := s.getPlayer(func() AbstractPlayerWithIO {
-		pl, err := NewPlayerWithIO(ctxConfig, &s.config.DiscoveryConfig, pod, spdz, s.config.StateTimeout, s.config.ComputationTimeout, s.errCh, s.logger)
+		pl, err := NewPlayerWithIO(ctxConfig, &s.config.DiscoveryConfig, pod, spdz, s.config.StateTimeout, s.config.ComputationTimeout, ch.errCh, s.logger)
 		if err != nil {
 			s.logger.Errorf("Failed to initialize Player: %v", err)
 		}
@@ -279,17 +290,18 @@ func (s *Server) ActivationHandler(writer http.ResponseWriter, req *http.Request
 	})
 
 	plIO.Start()
+	defer plIO.Stop()
 
 	select {
-	case stdout := <-s.respCh:
+	case stdout := <-ch.respCh:
 		writer.WriteHeader(http.StatusOK)
 		writer.Write(stdout)
-	case err := <-s.errCh:
+	case err := <-ch.errCh:
 		msg := fmt.Sprintf("error while talking to Discovery: %s", err)
 		writer.WriteHeader(http.StatusInternalServerError)
 		writer.Write([]byte(msg))
 		s.logger.Errorw(msg, GameID, ctxConfig.Act.GameID)
-	case err := <-s.execErrCh:
+	case err := <-ch.execErrCh:
 		msg := fmt.Sprintf("error during MPC execution: %s", err)
 		writer.WriteHeader(http.StatusInternalServerError)
 		writer.Write([]byte(msg))
@@ -316,6 +328,7 @@ func (s *Server) getPlayer(initializer func() AbstractPlayerWithIO) AbstractPlay
 // AbstractPlayerWithIO is an interface type for a PlayerWithIO.
 type AbstractPlayerWithIO interface {
 	Start()
+	Stop()
 	History() *fsm.History
 }
 
@@ -382,6 +395,12 @@ func (p *PlayerWithIO) Start() {
 	dc := pb.NewDiscoveryClient(conn)
 	go p.Client.Run(dc)
 	p.Player.Init()
+}
+
+// Stop stops the client and forwarder goroutines (e.g. on error or timeout).
+func (p *PlayerWithIO) Stop() {
+	p.Client.Stop()
+	p.Forwarder.Stop()
 }
 
 // History returns the [fsm.History] of the game's statemachine.

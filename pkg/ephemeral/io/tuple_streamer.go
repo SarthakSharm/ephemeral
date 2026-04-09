@@ -125,8 +125,11 @@ func GetTupleFileName(tt castor.TupleType, conf *SPDZEngineTypedConfig, threadNr
 // NewCastorTupleStreamer returns a new instance of castor tuple streamer.
 func NewCastorTupleStreamer(l *zap.SugaredLogger, tt castor.TupleType, conf *SPDZEngineTypedConfig, playerDataDir string, gameID uuid.UUID, threadNr int) (*CastorTupleStreamer, error) {
 	ts, err := NewCastorTupleStreamerWithWriterFactory(l, tt, conf, playerDataDir, gameID, threadNr, DefaultPipeWriterFactory)
+	if err != nil {
+		return nil, err
+	}
 	ts.logger.Debug("Tuple type in creating new Streamer", tt.Name, tt.PreprocessingName)
-	return ts, err
+	return ts, nil
 }
 
 // NewCastorTupleStreamerWithWriterFactory returns a new instance of castor tuple streamer.
@@ -184,7 +187,7 @@ func (ts *CastorTupleStreamer) StartStreamTuples(terminateCh chan struct{}, errC
 	ts.streamerDoneCh = make(chan struct{})
 	ts.fetchTuplesCh = make(chan struct{}, 1)
 	ts.bufferLckCh = make(chan struct{}, 1)
-	ts.tupleBufferCh = make(chan []byte, 1)
+	ts.tupleBufferCh = make(chan []byte, 3)
 	ts.fetchTuplesCh <- struct{}{}
 	ts.logger.Debug("Starting tuple streamer for type %s", ts.tupleType.Name)
 	ts.logger.Debug("Active Goroutines: %d", runtime.NumGoroutine())
@@ -201,10 +204,14 @@ func (ts *CastorTupleStreamer) StartStreamTuples(terminateCh chan struct{}, errC
 				// However, we will not wait for too long for the bufferData routine to finish
 			}
 			discardedTupleBytes := 0
-			select {
-			case buffered := <-ts.tupleBufferCh:
-				discardedTupleBytes = len(buffered)
-			default:
+			draining := true
+			for draining {
+				select {
+				case buffered := <-ts.tupleBufferCh:
+					discardedTupleBytes += len(buffered)
+				default:
+					draining = false
+				}
 			}
 			var streamedTupleBytes int
 			if ts.streamedBytes > len(ts.headerData) {
@@ -264,6 +271,10 @@ func (ts *CastorTupleStreamer) bufferData(terminateCh chan struct{}, streamerErr
 			tupleData, err := ts.getTupleData()
 			if err == nil {
 				ts.tupleBufferCh <- tupleData
+				select {
+				case ts.fetchTuplesCh <- struct{}{}:
+				default:
+				}
 			}
 			<-ts.bufferLckCh
 			if err != nil {
@@ -306,20 +317,29 @@ func (ts *CastorTupleStreamer) writeDataToPipe(terminateCh chan struct{}, doneCh
 		case <-ts.streamerDoneCh:
 			return
 		default:
-			if ts.streamData == nil || len(ts.streamData) == 0 {
+			if len(ts.streamData) == 0 {
 				select {
 				case <-terminateCh:
 					return
 				case <-ts.streamerDoneCh:
 					return
 				case tuples := <-ts.tupleBufferCh:
-					ts.streamData = append(ts.streamData, tuples...)
-					ts.fetchTuplesCh <- struct{}{}
+					ts.streamData = tuples
+					select {
+					case ts.fetchTuplesCh <- struct{}{}:
+					default:
+					}
 				}
 			}
 			c, err := ts.pipeWriter.Write(ts.streamData)
-			ts.streamData = ts.streamData[c:]
 			ts.streamedBytes += c
+			if c >= len(ts.streamData) {
+				ts.streamData = nil
+			} else {
+				remaining := make([]byte, len(ts.streamData)-c)
+				copy(remaining, ts.streamData[c:])
+				ts.streamData = remaining
+			}
 			if err != nil {
 				// pipe error (most likely "broken pipe") is considered to indicate the computation to be
 				// finished and therefore terminate the streamer, but won't cause the tuple streamer to an errant
@@ -338,7 +358,11 @@ func (ts *CastorTupleStreamer) writeDataToPipe(terminateCh chan struct{}, doneCh
 
 // tupleListToByteArray converts a given list of tuple to a byte array
 func (ts *CastorTupleStreamer) tupleListToByteArray(tl *castor.TupleList) ([]byte, error) {
-	var result []byte
+	shareCount := 0
+	for _, tuple := range tl.Tuples {
+		shareCount += len(tuple.Shares)
+	}
+	result := make([]byte, 0, shareCount*64)
 	for _, tuple := range tl.Tuples {
 		for _, share := range tuple.Shares {
 			decodeString, err := base64.StdEncoding.DecodeString(share.Value)

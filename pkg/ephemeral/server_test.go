@@ -267,10 +267,11 @@ var _ = Describe("Server", func() {
 		})
 		Context("when going through activation handler", func() {
 			var (
-				req    *http.Request
-				conf   *CtxConfig
-				respCh chan []byte
-				errCh  chan error
+				req      *http.Request
+				conf     *CtxConfig
+				respCh   chan []byte
+				errCh    chan error
+				execErrCh chan error
 			)
 			BeforeEach(func() {
 				body, _ := json.Marshal(&act)
@@ -288,16 +289,20 @@ var _ = Describe("Server", func() {
 				}
 				ctx := context.Background()
 				ctx = context.WithValue(ctx, ctxConf, conf)
-				req = req.WithContext(ctx)
 				respCh = make(chan []byte, 1)
 				errCh = make(chan error, parallelGames)
+				execErrCh = make(chan error, parallelGames)
+				ctx = context.WithValue(ctx, channelsKey, &requestChannels{
+					respCh:    respCh,
+					errCh:     errCh,
+					execErrCh: execErrCh,
+				})
+				req = req.WithContext(ctx)
 				player := &FakePlayerWithIO{
 					respCh: respCh,
 					errCh:  errCh,
 				}
 				s.player = player
-				s.respCh = respCh
-				s.errCh = errCh
 				s.activate = func(*CtxConfig) ([]byte, error) {
 					return []byte{}, nil
 				}
@@ -314,7 +319,7 @@ var _ = Describe("Server", func() {
 			Context("when execution finishes with error", func() {
 				Context("when ephemeral error happens", func() {
 					It("responds with a 500", func() {
-						s.errCh <- errors.New("some error")
+						errCh <- errors.New("some error")
 						s.ActivationHandler(rr, req)
 						code := rr.Code
 						respBody := rr.Body.String()
@@ -498,6 +503,9 @@ type FakePlayerWithIO struct {
 
 func (f *FakePlayerWithIO) Start() {
 	return
+}
+
+func (f *FakePlayerWithIO) Stop() {
 }
 
 func (f *FakePlayerWithIO) History() *fsm.History {

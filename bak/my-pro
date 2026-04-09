@@ -1,0 +1,56 @@
+FINGERPRINT_SIZE = 512
+TOTAL_DB = 3200
+PROBE_SIZE = FINGERPRINT_SIZE
+
+port = regint(10000)
+listen(port)
+socket_id = regint()
+acceptclientconnection(socket_id, port)
+
+TOTAL_INPUTS = PROBE_SIZE + TOTAL_DB * FINGERPRINT_SIZE
+v_sint = sint.read_from_socket(socket_id, TOTAL_INPUTS)
+
+v_array = Array(TOTAL_INPUTS, sint)
+v_array.assign(v_sint)
+
+probe_array = Array(FINGERPRINT_SIZE, sint)
+@for_range(FINGERPRINT_SIZE)
+def _(i):
+    probe_array[i] = v_array[i]
+
+probe_vec = probe_array.get_vector(0, FINGERPRINT_SIZE)
+
+THRESHOLD_INT = 10000
+
+# Phase 1: Compute all squared L2 distances.
+# diff_vec * diff_vec batches all FINGERPRINT_SIZE multiplications into ONE
+# communication round, down from FINGERPRINT_SIZE sequential rounds.
+sum_sqs = Array(TOTAL_DB, sint)
+
+@for_range(TOTAL_DB)
+def _(j):
+    base = PROBE_SIZE + j * FINGERPRINT_SIZE
+    db_vec = v_array.get_vector(base, FINGERPRINT_SIZE)
+    diff_vec = probe_vec - db_vec
+    squares_vec = diff_vec * diff_vec
+
+    squares_arr = Array(FINGERPRINT_SIZE, sint)
+    squares_arr.assign(squares_vec)
+    s = MemValue(sint(0))
+    @for_range(FINGERPRINT_SIZE)
+    def _(i):
+        s.iadd(squares_arr[i])
+    sum_sqs[j] = s.read()
+
+# Phase 2: Apply threshold comparisons.
+# Separated from Phase 1 to remove the sequential MemValue chain,
+# allowing the compiler to pipeline independent comparisons.
+count = MemValue(sint(0))
+
+@for_range(TOTAL_DB)
+def _(j):
+    count.iadd(sum_sqs[j] < THRESHOLD_INT)
+
+resp = Array(1, sint)
+resp[0] = count.read()
+sint.write_to_socket(socket_id, resp)

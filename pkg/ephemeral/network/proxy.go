@@ -59,6 +59,7 @@ type Proxy struct {
 func (p *Proxy) Run(ctx *CtxConfig, errCh chan error) error {
 	p.proxy = &tcpproxy.Proxy{}
 	p.ctx = ctx
+	p.activeProxyIndicatorCh = make(chan struct{})
 
 	var pats []*PingAwareTarget
 	for _, proxyEntry := range ctx.ProxyEntries {
@@ -74,13 +75,13 @@ func (p *Proxy) Run(ctx *CtxConfig, errCh chan error) error {
 	p.logger.Infow("Starting TCP Proxy", GameID, ctx.Act.GameID)
 	go func() {
 		defer close(errCh)
-		p.activeProxyIndicatorCh = make(chan struct{})
+		defer close(p.activeProxyIndicatorCh)
 		err := p.proxy.Start()
-		if err == nil {
-			close(p.activeProxyIndicatorCh)
-			err = p.proxy.Wait()
+		if err != nil {
+			errCh <- err
+			return
 		}
-		errCh <- err
+		errCh <- p.proxy.Wait()
 	}()
 	dialer := RetryingDialer(p.retrySleep, p.retryTimeout, func() {
 		p.logger.Debugw(fmt.Sprintf("Retrying to ping after %s", p.retrySleep), GameID, p.ctx.Act.GameID)
@@ -180,11 +181,7 @@ func (p *Proxy) checkTCPConnectionToPeer(ctx context.Context, config *ProxyConfi
 func (p *Proxy) Stop() {
 	p.logger.Debugw("Waiting for TCP proxy to stop", GameID, p.ctx.Act.GameID)
 	p.proxy.Close()
-	select {
-	case <-p.activeProxyIndicatorCh:
-		p.proxy.Wait()
-	default:
-	}
+	<-p.activeProxyIndicatorCh
 	p.logger.Debugw("Stopped the TCP proxy", GameID, p.ctx.Act.GameID)
 }
 

@@ -26,6 +26,7 @@ type ForwarderConf struct {
 // AbstractForwarder an interface for an entity that forwards events.
 type AbstractForwarder interface {
 	Run() error
+	Stop()
 }
 
 // NewForwarder returns a new forwarder.
@@ -58,4 +59,10 @@ func (f *Forwarder) Run() error {
 			return nil
 		}
 	}
+}
+
+// Stop signals the forwarder to stop. The Run() goroutine exits when the context is cancelled;
+// this method is provided for interface consistency. Call context cancellation for actual teardown.
+func (f *Forwarder) Stop() {
+	// No-op: Forwarder.Run() exits when f.conf.Ctx is cancelled (e.g. by ActivationHandler's defer cancel()).
 }

@@ -1,0 +1,33 @@
+docker build --no-cache -t sarthaksharm/ephemeral-spdz-base:3000 -f Dockerfile.base .
+
+docker push sarthaksharm/ephemeral-spdz-base:3000
+
+export KO_DOCKER_REPO=docker.io/sarthaksharm
+export EPHEMERAL_TAG=pc3000
+
+ko publish -B -L --tags=$EPHEMERAL_TAG \
+  github.com/carbynestack/ephemeral/cmd/ephemeral \
+  github.com/carbynestack/ephemeral/cmd/discovery \
+  github.com/carbynestack/ephemeral/cmd/network-controller
+
+docker push docker.io/sarthaksharm/ephemeral:$EPHEMERAL_TAG
+docker push docker.io/sarthaksharm/discovery:$EPHEMERAL_TAG
+docker push docker.io/sarthaksharm/network-controller:$EPHEMERAL_TAG
+
+kubectl patch ksvc ephemeral-generic --type merge -p '{"spec":{"template":{"spec":{"containers":[{"name":"ephemeral-ephemeral","image":"docker.io/sarthaksharm/ephemeral:pc3000"}]}}}}'
+
+export RESULT_ID=$(java -jar cs.jar ephemeral execute \
+  -i 0524ba1d-5422-4c25-a800-2fd2d5a09ca3 \
+  -i 58715034-78a0-4ce2-8d2e-3f224b60417a \
+  -i 549d18ec-82db-4e8a-a026-03886a2355ff \
+  -i 8bf363c4-3831-4dee-bb9d-b070334bb14a \
+  -i 5034ea28-94d5-4b6e-9687-fd38ae4f5417 \
+  -i f471b894-664a-4aed-9360-5f9e3d73f1b9 \
+  -i fd76e3b2-f507-484b-b887-91ed789f201b \
+  -i 04faa829-5967-4cb3-8994-02d66775d599 \
+  -i e21a3355-7a65-42f7-9c1a-003d5223ccb6 \
+  -i 6739d7b7-3815-405e-af4c-39ca83e9cc42 \
+  -i 3b716d42-a08c-4ac1-b13a-f31842c2356e \
+  ephemeral-generic.default \
+  | tail -n +2 \
+  | sed 's/[][]//g')

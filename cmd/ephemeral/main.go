@@ -115,33 +115,40 @@ func InitTypedConfig(conf *SPDZEngineConfig, logger *zap.SugaredLogger) (*SPDZEn
 	if !ok {
 		return nil, errors.New("wrong gfpMacKey format")
 	}
-	stateTimeout, err := time.ParseDuration(conf.StateTimeout)
-	if err != nil {
-		return nil, err
+	stateTimeout := 20 * time.Minute
+	if conf.StateTimeout != "" {
+		stateTimeout, err = time.ParseDuration(conf.StateTimeout)
+		if err != nil {
+			return nil, err
+		}
 	}
-	stateTimeout = 30 * time.Second
-	stateTimeout = stateTimeout * 20
 	fmt.Printf("Ephemeral StateTimeout: %v\n", stateTimeout)
-	computationTimeout, err := time.ParseDuration(conf.ComputationTimeout)
-	if err != nil {
-		return nil, err
-	}
-	connectTimeout, err := time.ParseDuration(conf.DiscoveryConfig.ConnectTimeout)
-	if err != nil {
-		return nil, err
-	}
-	connectTimeout = 30 * time.Second
-	connectTimeout = connectTimeout * 6
-	fmt.Printf("Ephemeral Connect Timeout hi: %v\n", connectTimeout)
-	fmt.Printf("DONE\n")
-	networkEstablishTimeout, err := time.ParseDuration(conf.NetworkEstablishTimeout)
-	fmt.Printf("Raw NetworkEstablishTimeout from config: %q\n", conf.NetworkEstablishTimeout)
-	if err != nil {
-		return nil, fmt.Errorf("invalid network establish timeout %q: %w", conf.NetworkEstablishTimeout, err)
 
+	computationTimeout := 50 * time.Minute
+	if conf.ComputationTimeout != "" {
+		computationTimeout, err = time.ParseDuration(conf.ComputationTimeout)
+		if err != nil {
+			return nil, err
+		}
 	}
-	networkEstablishTimeout = 30 * time.Second
-	networkEstablishTimeout = networkEstablishTimeout * 6
+	fmt.Printf("Ephemeral ComputationTimeout: %v\n", computationTimeout)
+
+	connectTimeout := 3 * time.Minute
+	if conf.DiscoveryConfig.ConnectTimeout != "" {
+		connectTimeout, err = time.ParseDuration(conf.DiscoveryConfig.ConnectTimeout)
+		if err != nil {
+			return nil, err
+		}
+	}
+	fmt.Printf("Ephemeral Connect Timeout: %v\n", connectTimeout)
+
+	networkEstablishTimeout := 3 * time.Minute
+	if conf.NetworkEstablishTimeout != "" {
+		networkEstablishTimeout, err = time.ParseDuration(conf.NetworkEstablishTimeout)
+		if err != nil {
+			return nil, fmt.Errorf("invalid network establish timeout %q: %w", conf.NetworkEstablishTimeout, err)
+		}
+	}
 	fmt.Printf("Ephemeral Network Establish Timeout: %v\n", networkEstablishTimeout)
 
 	programIdentifier, ok := os.LookupEnv("EPHEMERAL_PROGRAM_IDENTIFIER")

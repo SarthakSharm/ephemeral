@@ -141,13 +141,18 @@ func (c *Client) Run(client pb.DiscoveryClient) {
 }
 
 // Stop closes the underlying gRPC stream and its TCP connection.
+// Safe to call even if Connect() or Run() failed (stream/conn may be nil).
 func (c *Client) Stop() error {
 	c.conf.Logger.Debug("Stopping client connection")
-	err := c.stream.CloseSend()
-	if err != nil {
-		return err
+	if c.stream != nil {
+		if err := c.stream.CloseSend(); err != nil {
+			return err
+		}
 	}
-	return c.conn.Close()
+	if c.conn != nil {
+		return c.conn.Close()
+	}
+	return nil
 }
 
 // streamOut forwards events from Out channel to the server.

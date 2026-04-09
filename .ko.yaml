@@ -9,4 +9,6 @@
 #   github.com/carbynestack/ephemeral/cmd/ephemeral: ghcr.io/carbynestack/ephemeral-spdz-base-image:cleared-20210827
 defaultBaseImage: ghcr.io/carbynestack/ubuntu:20.04-20210827-nonroot
 baseImageOverrides:
-  github.com/carbynestack/ephemeral/cmd/ephemeral: docker.io/rohithvaidya/ephemeral:python-enabled
+  github.com/carbynestack/ephemeral/cmd/ephemeral: docker.io/sarthaksharm/ephemeral-spdz-base:vbench3000
+  github.com/carbynestack/ephemeral/cmd/discovery: docker.io/sarthaksharm/ephemeral-spdz-base:vbench3000
+  github.com/carbynestack/ephemeral/cmd/network-controller: docker.io/sarthaksharm/ephemeral-spdz-base:vbench3000

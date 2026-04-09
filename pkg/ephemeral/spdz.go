@@ -223,8 +223,15 @@ func (s *SPDZEngine) Activate(ctx *CtxConfig) ([]byte, error) {
 		s.logger.Errorw("Activation finished with proxy error", GameID, act.GameID, "ProxyError", err)
 		return nil, err
 	case <-ctx.Context.Done():
-		s.logger.Debug("Stopping SPDZ activation - context closed")
-		return nil, errors.New("SPDZ activation cancelled due to closed context")
+		// Drain ErrCh to surface the real error if one is available
+		select {
+		case underlyingErr := <-ctx.ErrCh:
+			s.logger.Errorw("SPDZ activation cancelled, underlying error", GameID, act.GameID, "Error", underlyingErr)
+			return nil, fmt.Errorf("SPDZ activation cancelled: %w", underlyingErr)
+		default:
+			s.logger.Debug("Stopping SPDZ activation - context closed")
+			return nil, errors.New("SPDZ activation cancelled due to closed context")
+		}
 	}
 }
 
@@ -329,7 +336,7 @@ func (s *SPDZEngine) startMPC(ctx *CtxConfig) {
 		wg.Add(1)
 		s.StartStreamTuples(terminateStreams, streamErrCh, wg)
 	}
-	command := []string{fmt.Sprintf("./Player-Online.x %s %s -N %s --ip-file-name %s --file-prep-per-thread", fmt.Sprint(s.config.PlayerID), appName, fmt.Sprint(ctx.Spdz.PlayerCount), ipFile)}
+	command := []string{fmt.Sprintf("./Player-Online.x %s %s -N %s --verbose --ip-file-name %s --file-prep-per-thread", fmt.Sprint(s.config.PlayerID), appName, fmt.Sprint(ctx.Spdz.PlayerCount), ipFile)}
 	s.logger.Infow("Starting Player-Online.x", GameID, ctx.Act.GameID, "command", command)
 	go func() {
 		stdout, stderr, err := s.cmder.CallCMD(ctx.Context, command, s.baseDir)

@@ -38,10 +38,11 @@ RUN set -uex \
     && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
         automake \
         build-essential \
+        cmake \
         git \
         clang \
-        libboost-dev \
-        libboost-thread-dev \
+        # libboost-dev \
+        # libboost-thread-dev \
         libsodium-dev \
         libssl-dev \
         libtool \
@@ -76,7 +77,7 @@ RUN echo "CXX = g++" >> CONFIG.mine
 #RUN mv local/lib/* /usr/local/lib/
 
 # Compile ONLY SPDZ-2 Online
-RUN make -j online
+RUN make online VERBOSE=1
 ENV LD_LIBRARY_PATH="/usr/local/lib"
 
 #RUN apt-get remove automake build-essential git libboost-dev libmpfr-dev libboost-thread-dev libboost-all-dev libsodium-dev libgmp-dev libgmpxx4ldbl libssl-dev libtool m4 texinfo yasm unzip -y --purge \
@@ -101,6 +102,11 @@ provide further information about additional dependencies in the folder \
     > /3RD-PARTY-LICENSES/disclosure.md \
   && chmod -R ugo+rX-w /3RD-PARTY-LICENSES
 
+COPY Input-P0-0 Input-P0-0
+
+RUN mkdir -p Player-Data \
+    && mv Input-P0-0 Player-Data/Input-P0-0
+    
 RUN groupadd -g ${GROUP_ID} ${GROUP_NAME} \
     && useradd -m -d ${USER_HOME} -s /usr/sbin/nologin -g ${GROUP_ID} -u ${USER_ID} ${USER_NAME} \
     && sed -i "s/\/bin\/bash/\/usr\/sbin\/nologin/" /etc/passwd
